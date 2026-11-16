@@ -23,9 +23,19 @@ Each script writes into its own `output/<script name>/` folder and takes `--help
 Scripts 04–06 read the output of 01 by default. You can also pass them any
 output folder, for example `python 05_plot_profiles.py output/02_multiple_lines/line2_L4`.
 
-`example_run.py` and `plot_stet.py` are the original scripts. 01 and 05
-replace them. `plot_stet.py` looks for a hard-coded `STET_1D_iLine0001.out`
-in the current folder, which is not always the name STET writes (see below).
+`plot_stet.py` is the maintainer's original 3-panel profile plot (Ne/Nse,
+ionization rate, suprathermal flux), kept on purpose. It now takes an
+optional output-folder argument the same way scripts 04–06 do, so it works
+against any example's output, not just a hard-coded file in the current
+folder:
+
+```bash
+python plot_stet.py output/02_multiple_lines/line2_L4 --show
+```
+
+`05_plot_profiles.py` covers the same plot using `pystet.io` instead of a
+hand-rolled parser; `example_run.py`, the other original script, has been
+removed in favor of `01_single_field_line.py`.
 
 ## Things to know when using pystet
 
