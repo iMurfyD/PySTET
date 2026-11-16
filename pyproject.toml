@@ -1,0 +1,27 @@
+[build-system]
+build-backend = "mesonpy"
+requires = ["meson-python", "numpy>=2.0.0"]
+
+[project]
+name = "pystet"
+version = "0.1.0"
+description = "Python bindings for the STET ionospheric model"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=2.0.0"
+]
+
+[project.optional-dependencies]
+plot = ["pandas", "matplotlib"]
+test = ["pytest", "pandas"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not potential'"
+markers = [
+    "fortran: needs the compiled _stet_core extension (runs STET in a subprocess)",
+    "slow: runs a full STET init+run (~40 s each)",
+    "potential: doincludepotentialin=True run (30+ min, see KNOWN_ISSUES.md issue 4); run explicitly with `pytest -m potential`",
+]
+
