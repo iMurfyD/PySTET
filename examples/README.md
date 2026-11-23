@@ -19,6 +19,7 @@ Each script writes into its own `output/<script name>/` folder and takes `--help
 | `06_plot_spectra.py` | Energy–altitude maps of photoelectron production and ionospheric flux. | instant |
 | `07_parameter_sweep.py` | A F10.7 sweep with one process per value, comparing the profiles. | ~40 s per value |
 | `08_potential_structure.py` | A Gaussian field-aligned potential structure (`epar_peak`/`epar_alt`/`epar_width`) and the E\|\|, potential-energy and Nse profiles it produces. | 30+ min |
+| `09_keV_potential_structure.py` | Same idea scaled to a ~1 keV potential drop, with the energy grid (`n_energy`/`energy_max`) widened to match. **Verified** to converge at the default `--target-pot 1000` (reaches a ~839 eV plateau, fully finite output) -- see its docstring; other parameter combinations are not guaranteed to converge. | well over an hour |
 
 Scripts 04–06 read the output of 01 by default. You can also pass them any
 output folder, for example `python 05_plot_profiles.py output/02_multiple_lines/line2_L4`.
@@ -61,3 +62,10 @@ removed in favor of `01_single_field_line.py`.
   of `...0001.out`). Find files by prefix, as `_common.find_output` does.
 - **`doincludepotentialin=True` is much slower.** Budget 30+ minutes, not
   ~40 s, for `08_potential_structure.py`; see `KNOWN_ISSUES.md` issue 4.
+- **The energy grid is configurable but defaults to 2-300 eV.** Pass
+  `n_energy`/`energy_max`/`delta_e`/`type_grid_e` to `init()` to widen it
+  -- required for a potential structure whose drop is comparable to or
+  bigger than the grid's span, as in `09_keV_potential_structure.py`. A
+  wider grid also means a (roughly proportionally) slower run when
+  `doincludepotentialin=True`; see `KNOWN_ISSUES.md` issue 4's
+  performance note.

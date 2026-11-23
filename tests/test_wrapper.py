@@ -73,6 +73,51 @@ class TestArguments:
         assert fake.calls[1][:2] == ("run", (1, True, False))
 
 
+class TestEnergyGrid:
+
+    def test_omitted_by_default(self, wrapper):
+        """Energy-grid kwargs are left out entirely when not given, so the
+        Fortran side's own hardcoded defaults (2-300 eV, 1 eV steps) apply
+        -- see test_defaults_and_keywords_forwarded for the full kwargs set
+        in the all-defaults case."""
+        pystet, fake = wrapper
+        pystet.init(*init_args())
+        _, _, kwargs, _ = fake.calls[0]
+        assert "nenergyin" not in kwargs
+        assert "energymaxin" not in kwargs
+        assert "deltaein" not in kwargs
+        assert "typegridein" not in kwargs
+
+    def test_forwarded_when_given(self, wrapper):
+        pystet, fake = wrapper
+        pystet.init(*init_args(), n_energy=99, energy_max=100.5, delta_e=1.0,
+                    type_grid_e="ConstDE")
+        _, _, kwargs, _ = fake.calls[0]
+        assert kwargs["nenergyin"] == 99
+        assert isinstance(kwargs["nenergyin"], int)
+        assert kwargs["energymaxin"] == pytest.approx(100.5)
+        assert kwargs["deltaein"] == pytest.approx(1.0)
+        assert kwargs["typegridein"] == "ConstDE"
+
+    def test_n_energy_must_be_positive(self, wrapper):
+        pystet, fake = wrapper
+        with pytest.raises(ValueError, match="n_energy"):
+            pystet.init(*init_args(), n_energy=0)
+        assert fake.calls == []
+
+    def test_delta_e_must_be_positive(self, wrapper):
+        pystet, fake = wrapper
+        with pytest.raises(ValueError, match="delta_e"):
+            pystet.init(*init_args(), delta_e=-1.0)
+        assert fake.calls == []
+
+    def test_bad_type_grid_e_rejected(self, wrapper):
+        pystet, fake = wrapper
+        with pytest.raises(ValueError, match="type_grid_e"):
+            pystet.init(*init_args(), type_grid_e="NotAThing")
+        assert fake.calls == []
+
+
 class TestGuards:
 
     def test_run_before_init(self, wrapper):

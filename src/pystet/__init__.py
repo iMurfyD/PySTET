@@ -85,9 +85,15 @@ def _as_line_array(value, nline, name):
             f"line), got shape {arr.shape}")
     return np.asfortranarray(arr)
 
+#: Energy-grid types supported by the Fortran `calc_energy_grid`
+#: (ModGrid.f90); passed through as `type_grid_e`. 'ConstDE' (the default)
+#: is the only one exercised by the test suite/examples.
+ENERGY_GRID_TYPES = ("ConstDE", "ConstLogDE", "Staggered", "Geometric")
+
 def init(coord_id, ap_i, f107, f107a, time, nameplanet="EARTH",
          doincludepotentialin=False, epar_peak=None, epar_alt=None,
-         epar_width=None, out_dir=None):
+         epar_width=None, n_energy=None, energy_max=None, delta_e=None,
+         type_grid_e=None, out_dir=None):
     """Initialize STET for the field lines in `coord_id`.
 
     May only be called once per process (the Fortran state cannot be reset).
@@ -101,6 +107,16 @@ def init(coord_id, ap_i, f107, f107a, time, nameplanet="EARTH",
     array with one value per line. They are ignored unless
     `doincludepotentialin=True`; leaving them at the default (None) with
     the potential on reproduces the old all-zero E-field.
+
+    `n_energy`, `energy_max`, `delta_e`, `type_grid_e` optionally override
+    the energy grid (default: 299 bins, 2-300 eV, 1 eV steps -- see
+    `calc_energy_grid` in `fortran_src/ModGrid.f90` for how they combine
+    for each `type_grid_e`; `type_grid_e` must be one of
+    `ENERGY_GRID_TYPES`). Any left at the default (None) keep their
+    original hardcoded value. Changing the energy grid changes the energy
+    axis (and the size of every energy-indexed array) of all STET outputs
+    -- see KNOWN_ISSUES.md and CLAUDE.md's description of the default
+    2-300 eV grid before relying on code or tooling that assumes it.
     """
     global _nline
     if _nline is not None:
@@ -122,6 +138,23 @@ def init(coord_id, ap_i, f107, f107a, time, nameplanet="EARTH",
         kwargs["eparpeakin_i"] = _as_line_array(epar_peak, nline, "epar_peak")
         kwargs["eparaltin_i"] = _as_line_array(epar_alt, nline, "epar_alt")
         kwargs["eparwidthin_i"] = _as_line_array(epar_width, nline, "epar_width")
+
+    if n_energy is not None:
+        if int(n_energy) <= 0:
+            raise ValueError(f"n_energy must be positive, got {n_energy}")
+        kwargs["nenergyin"] = int(n_energy)
+    if energy_max is not None:
+        kwargs["energymaxin"] = float(energy_max)
+    if delta_e is not None:
+        if float(delta_e) <= 0:
+            raise ValueError(f"delta_e must be positive, got {delta_e}")
+        kwargs["deltaein"] = float(delta_e)
+    if type_grid_e is not None:
+        if type_grid_e not in ENERGY_GRID_TYPES:
+            raise ValueError(
+                f"type_grid_e must be one of {ENERGY_GRID_TYPES}, "
+                f"got {type_grid_e!r}")
+        kwargs["typegridein"] = type_grid_e
 
     with _bundled_data_dir(out_dir=out_dir):
         _stet_core.stet.init(coord, ap, f107, f107a, time, **kwargs)

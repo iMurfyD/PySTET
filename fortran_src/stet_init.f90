@@ -1,7 +1,8 @@
 ! Initializes the stet code, 
 
 subroutine stet_init(nLineIn,Coord_ID,Ap_I,F107,F107A, TimeIn, &
-     EparPeakIn_I, EparAltIn_I, EparWidthIn_I)
+     EparPeakIn_I, EparAltIn_I, EparWidthIn_I, &
+     nEnergyIn, EnergyMaxIn, DeltaEIn, TypeGridEIn)
   use ModSeGrid, only:update_grid,nLine,Efield_IC,DoIncludePotential,IsVerbose,&
        FieldLineGrid_IC,nIono,nPoint
   use ModSeBackground,only: allocate_background_arrays,mLat_I,mLon_I, &
@@ -30,13 +31,39 @@ subroutine stet_init(nLineIn,Coord_ID,Ap_I,F107,F107A, TimeIn, &
   real, intent(in), optional :: EparAltIn_I(nLineIn)
   real, intent(in), optional :: EparWidthIn_I(nLineIn)
 
+  ! Optional energy-grid overrides, forwarded to set_grid_dimensions_default.
+  ! Left absent, the grid defaults to the original hardcoded values (2-300
+  ! eV in 1 eV steps -- nEnergy=299, EnergyMax=300.5, DeltaE=1.0,
+  ! TypeGridE='ConstDE'). See calc_energy_grid (ModGrid.f90) for how these
+  ! map to the actual per-bin energy grid for each TypeGridE case.
+  integer,          intent(in), optional :: nEnergyIn
+  real,             intent(in), optional :: EnergyMaxIn
+  real,             intent(in), optional :: DeltaEIn
+  character(len=*), intent(in), optional :: TypeGridEIn
+
   integer,parameter :: Lat_=1 ,Lon_=2 !named parameters for Coord_ID
 
   integer :: iLine !loop variable for line
   real    :: SIono, EparWidth
   integer :: iAlt
+
+  ! PYSTET CHANGE: set_grid_dimensions_default is an external subroutine
+  ! (not a module procedure), so gfortran has no automatic way to see that
+  ! its new arguments are optional -- without this, it errors "Explicit
+  ! interface required ... optional argument" at the call below. Must be
+  ! kept in sync with set_grid_dimensions_default's actual dummy argument
+  ! list.
+  interface
+     subroutine set_grid_dimensions_default(nEnergyIn, EnergyMaxIn, &
+          DeltaEIn, TypeGridEIn)
+       integer,          intent(in), optional :: nEnergyIn
+       real,             intent(in), optional :: EnergyMaxIn
+       real,             intent(in), optional :: DeltaEIn
+       character(len=*), intent(in), optional :: TypeGridEIn
+     end subroutine set_grid_dimensions_default
+  end interface
   !-----------------------------------------------------------------------------
-  
+
   ! Set nLine to nLineIn
   nLine=nLineIn
   
@@ -47,7 +74,7 @@ subroutine stet_init(nLineIn,Coord_ID,Ap_I,F107,F107A, TimeIn, &
   ! Set up the grid
   !/
   if(IsVerbose) write(*,*) 'setting grid dimensions'
-  call set_grid_dimensions_default
+  call set_grid_dimensions_default(nEnergyIn, EnergyMaxIn, DeltaEIn, TypeGridEIn)
   
   do iLine=1,nLine
      call update_grid(iLine,Coord_ID(iLine,:),DoOnlySpatial=.true.)
@@ -117,13 +144,29 @@ subroutine stet_init(nLineIn,Coord_ID,Ap_I,F107,F107A, TimeIn, &
 end subroutine stet_init
 
 !===============================================================================
-! set the default grid dimensions and parameters. 
+! set the default grid dimensions and parameters.
 !This should only be done once at the  start of the run
-subroutine set_grid_dimensions_default
+! nEnergyIn/EnergyMaxIn/DeltaEIn/TypeGridEIn optionally override the
+! hardcoded energy-grid defaults below (see calc_energy_grid, ModGrid.f90,
+! for how TypeGridE/nEnergy/EnergyMax/DeltaE combine to build EnergyGrid_I).
+subroutine set_grid_dimensions_default(nEnergyIn, EnergyMaxIn, DeltaEIn, TypeGridEIn)
   use ModSeGrid, only: allocate_grid_arrays, nIono,&
        DrIono1,nIono1,DrIono2,nIono2,DrIono3,nIono3,DrIono4,nIono4,TypeGridE,&
        nEnergy,EnergyMax,DeltaE, nTheta_II
   use ModPlanetConst, ONLY: Planet_, NamePlanet_I
+  ! PYSTET CHANGE: deliberately no `implicit none` here, matching this
+  ! subroutine's original (pre-energy-grid-parameter) state -- nAngle
+  ! below (set via Fortran's default implicit typing, not imported from
+  ! ModSeGrid) relies on it, same as before this subroutine took
+  ! arguments. Adding implicit none surfaced that as a hard compile error
+  ! ("no IMPLICIT type") rather than changing anything about what nAngle
+  ! actually refers to, so it's left alone here rather than "fixed" --
+  ! that's a pre-existing question for the maintainer, not something to
+  ! change silently while making the energy grid configurable.
+  integer,          intent(in), optional :: nEnergyIn
+  real,             intent(in), optional :: EnergyMaxIn
+  real,             intent(in), optional :: DeltaEIn
+  character(len=*), intent(in), optional :: TypeGridEIn
   !-----------------------------------------------------------------------------
  ! For now this is the same as the unit test grid.
   write(*,*) 'creating grid'
@@ -158,21 +201,19 @@ subroutine set_grid_dimensions_default
   
   nIono=nIono1+nIono2+nIono3+nIono4
   ! set the energy parameters for the energy grid
+  ! Default: energy grid for only photoelectrons (2-300 eV in 1 eV steps).
+  ! Each can be overridden by the matching optional argument -- e.g. pass
+  ! nEnergyIn=999, EnergyMaxIn=1000.5 for the precipitation grid that used
+  ! to be the commented-out alternative here.
   TypeGridE = 'ConstDE'
-  !nEnergy=100
-  !nEnergy=99
-  !    nEnergy=94
-
-  ! Energy grid for only photoelectrons
-
   nEnergy=299
   EnergyMax=300.5
-
-
-  ! Energy grid for precipitation
-!  nEnergy=999  
-!  EnergyMax=1000.5
   DeltaE = 1.0
+
+  if (present(TypeGridEIn)) TypeGridE = TypeGridEIn
+  if (present(nEnergyIn))   nEnergy   = nEnergyIn
+  if (present(EnergyMaxIn)) EnergyMax = EnergyMaxIn
+  if (present(DeltaEIn))    DeltaE    = DeltaEIn
   
   ! Allocated the grid arrays and populate the bfield, sgrid, and PA grid  
   write(*,*) 'allocating arrays'

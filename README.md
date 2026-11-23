@@ -29,6 +29,22 @@ print(out["Nse[/cc]"].max())
 `init()` can be called only once per process. See [examples/](examples/README.md)
 for more examples and the main things to watch out for.
 
+### Energy grid
+
+By default STET uses a 299-point, 2-300 eV grid in 1 eV steps. Override it
+with `n_energy`, `energy_max`, `delta_e` and `type_grid_e` on `init()`:
+
+```python
+pystet.init([[lat, 0.0]], np.full(7, 4.0), 60.0, 60.0, 43200.0,
+            n_energy=599, energy_max=600.5, delta_e=1.0)
+```
+
+Changing the energy grid changes the energy axis (and array size) of every
+energy-indexed output (`OmniIono1/2`, `Fluxes`, `ephotoprod`, ...). See
+`pystet.init`'s docstring and `fortran_src/ModGrid.f90`'s `calc_energy_grid`
+for how the four parameters combine for each `type_grid_e`; only the
+default `'ConstDE'` has been exercised against a real run so far.
+
 ## Tests
 ```bash
 pip install ".[test]"

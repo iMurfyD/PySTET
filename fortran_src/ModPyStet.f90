@@ -34,7 +34,8 @@ contains
 
   !============================================================================
   subroutine init(Coord_ID, Ap_I, F107, F107A, Time, NamePlanet, &
-       DoIncludePotentialIn, EparPeakIn_I, EparAltIn_I, EparWidthIn_I)
+       DoIncludePotentialIn, EparPeakIn_I, EparAltIn_I, EparWidthIn_I, &
+       nEnergyIn, EnergyMaxIn, DeltaEIn, TypeGridEIn)
     use ModSeMpi,        only: iComm, iProc, nProc
     use ModSeGrid,       only: DoIncludePotential, iLineGlobal_I
     use ModSeBackground, only: ZEP
@@ -77,7 +78,50 @@ contains
     !f2py real, intent(in), optional :: eparaltin_i(size(coord_id,1)) = 0.0
     !f2py real, intent(in), optional :: eparwidthin_i(size(coord_id,1)) = 0.0
 
-    character(len=20) :: NamePlanetLocal, NamePlanetUpper
+    ! Energy-grid overrides, forwarded to stet_init/
+    ! set_grid_dimensions_default. See calc_energy_grid (ModGrid.f90) for
+    ! how TypeGridE/nEnergy/EnergyMax/DeltaE combine to build the actual
+    ! per-bin energy grid. All four are declared as REQUIRED (not
+    ! `optional`) Fortran arguments, with their Python-visible defaults
+    ! supplied purely by the !f2py directives below, matching the original
+    ! hardcoded grid (2-300 eV in 1 eV steps) byte-for-byte when the Python
+    ! caller omits them.
+    !
+    ! PYSTET CHANGE: `optional` + `present()` was tried first here (mirroring
+    ! DoIncludePotentialIn above) and found unsafe: f2py has no trouble
+    ! treating a plain scalar `optional` dummy without a directive as
+    ! omittable from *Python*, but at the Fortran call it still marks the
+    ! argument present()=.true. and leaves its value as whatever
+    ! uninitialized memory the wrapper's stack frame happened to hold --
+    ! confirmed with a temporary debug print, which showed
+    ! present(nEnergyIn)=.true. on a call that never passed n_energy from
+    ! Python. DoIncludePotentialIn never exposed this because
+    ! src/pystet/__init__.py always passes doincludepotentialin explicitly
+    ! (never omits it), so its "absent" path was never actually exercised
+    ! via f2py. The resulting garbage nEnergy fed allocate() in
+    ! set_grid_dimensions_default and corrupted the heap (STATUS_HEAP_
+    ! CORRUPTION on every call, even ones with no new arguments at all).
+    ! Required args + !f2py defaults sidestep this: f2py always supplies a
+    ! concrete value (either the caller's or the directive's), so nothing
+    ! downstream ever has to distinguish "present but garbage" from
+    ! "present with the real default".
+    integer, intent(in) :: nEnergyIn
+    real,    intent(in) :: EnergyMaxIn
+    real,    intent(in) :: DeltaEIn
+    !f2py integer, intent(in) :: nenergyin = 299
+    !f2py real,    intent(in) :: energymaxin = 300.5
+    !f2py real,    intent(in) :: deltaein = 1.0
+
+    ! TypeGridEIn is character(len=*), so (like NamePlanet above) its !f2py
+    ! default directive arrives lowercased ('constde') when the caller
+    ! omits it, which would silently fail calc_energy_grid's exact-case
+    ! `select case(TypeGridE)`. Mapped to the correctly-cased canonical
+    ! string case-insensitively below, the same way NamePlanet is handled.
+    character(len=*), intent(in) :: TypeGridEIn
+    !f2py character(len=20) :: typegridein = "ConstDE"
+
+    character(len=20) :: NamePlanetLocal, NamePlanetUpper, TypeGridEUpper
+    character(len=10) :: TypeGridELocal
     logical :: IsPlanetSet, IsMpiInit
     integer :: nLineIn, iError, i
     !--------------------------------------------------------------------
@@ -87,6 +131,20 @@ contains
     end if
 
     nLineIn = size(Coord_ID, 1)
+
+    ! See calc_energy_grid's TypeGridE select-case (ModGrid.f90) for the
+    ! valid (exact-case) values being mapped to here.
+    TypeGridEUpper = TypeGridEIn
+    call upper_case(TypeGridEUpper)
+    select case(TypeGridEUpper)
+    case('CONSTDE');    TypeGridELocal = 'ConstDE'
+    case('CONSTLOGDE'); TypeGridELocal = 'ConstLogDE'
+    case('STAGGERED');  TypeGridELocal = 'Staggered'
+    case('GEOMETRIC');  TypeGridELocal = 'Geometric'
+    case default
+       call CON_stop('pystet.stet.init: type_grid_e must be one of '// &
+            'ConstDE, ConstLogDE, Staggered, Geometric')
+    end select
 
     NamePlanetLocal = 'EARTH'
     if (present(NamePlanet)) NamePlanetLocal = NamePlanet
@@ -132,7 +190,8 @@ contains
     ! Initialize the stet code
     !/
     call stet_init(nLineIn, Coord_ID, Ap_I, F107, F107A, Time, &
-         EparPeakIn_I, EparAltIn_I, EparWidthIn_I)
+         EparPeakIn_I, EparAltIn_I, EparWidthIn_I, &
+         nEnergyIn, EnergyMaxIn, DeltaEIn, TypeGridELocal)
 
     do i = 1, nLineIn
        if (iLineGlobal_I(i) <= 0 .or. iLineGlobal_I(i) > 9999) then
